@@ -21,6 +21,29 @@ export default function Home(){
 
  useEffect(()=>{if(tab!=="upload")load(tab==="categories"?cat:"",tab,"")},[tab,cat]);
 
+ async function uploadFolder(files:File[], category:string){
+   if(!category){setMsg("Please select a category first.");return}
+   if(!files.length){setMsg("Please choose a folder first.");return}
+   setBusy(true);setMsg(`Uploading 0/${files.length} files...`);
+   let done=0, failed=0;
+   for(const file of files){
+     if(!file.type.startsWith("audio/")){failed++;done++;continue}
+     const fd=new FormData();
+     const title=file.name.replace(/\\.[^.]+$/, "");
+     fd.set("title",title);fd.set("category",category);
+     fd.set("description",file.webkitRelativePath||file.name);
+     fd.set("trending","false");fd.set("file",file);
+     try{
+       const response=await fetch("/api/sounds",{method:"POST",body:fd});
+       if(!response.ok)failed++;
+     }catch{failed++}
+     done++;setMsg(`Uploading ${done}/${files.length} files...`);
+   }
+   setBusy(false);
+   setMsg(`Folder upload finished: ${done-failed} uploaded, ${failed} skipped/failed.`);
+   await load(category,"categories","");
+ }
+
  async function upload(e:any){
    e.preventDefault();setMsg("");setBusy(true);
    let fd=new FormData(e.currentTarget);
@@ -71,7 +94,7 @@ export default function Home(){
       <SoundList sounds={sounds} busy={busy}/>
     </section>
 
-    <UploadCard upload={upload} busy={busy} msg={msg}/>
+    <UploadCard upload={upload} uploadFolder={uploadFolder} busy={busy} msg={msg}/>
    </section>}
 
    {tab==="categories"&&<section className="pageSection">
@@ -89,19 +112,21 @@ export default function Home(){
 
    {tab==="upload"&&<section className="pageSection uploadPage">
      <h1>Upload Sound</h1>
-     <UploadCard upload={upload} busy={busy} msg={msg}/>
+     <UploadCard upload={upload} uploadFolder={uploadFolder} busy={busy} msg={msg}/>
    </section>}
   </main>
  </>
 }
 
-function UploadCard({upload,busy,msg}:{upload:(e:any)=>void,busy:boolean,msg:string}){
+function UploadCard({upload,uploadFolder,busy,msg}:{upload:(e:any)=>void,uploadFolder:(files:File[],category:string)=>void,busy:boolean,msg:string}){
+ const [category,setCategory]=useState("");
+ const [folderFiles,setFolderFiles]=useState<File[]>([]);
  return <section className="uploadCard">
    <h2>Upload a sound</h2>
    <p className="uploadHint">MP3, WAV, M4A or OGG · max 25 MB</p>
    <form onSubmit={upload} className="form">
      <input name="title" placeholder="Sound title" required/>
-     <select name="category" required defaultValue="">
+     <select name="category" required value={category} onChange={e=>setCategory(e.target.value)}>
        <option value="" disabled>Select category</option>
        {CATEGORIES.map(c=><option key={c} value={c}>{c}</option>)}
      </select>
@@ -110,7 +135,16 @@ function UploadCard({upload,busy,msg}:{upload:(e:any)=>void,busy:boolean,msg:str
      <label className="checkbox"><input name="trending" type="checkbox"/> Mark as Trending 🔥</label>
      <button className="uploadSubmit" disabled={busy}>{busy?"Uploading...":"Upload Sound"}</button>
    </form>
-   {msg&&<p className={msg.includes("success")?"success":"error"}>{msg}</p>}
+   <div className="form" style={{marginTop:14}}>
+     <p className="uploadHint">Or choose one folder to upload all its audio files into the selected category:</p>
+     <input type="file" multiple accept="audio/*" {...({webkitdirectory:"",directory:""} as any)}
+       onChange={e=>setFolderFiles(Array.from(e.target.files||[]))}/>
+     <button type="button" className="uploadSubmit" disabled={busy||!folderFiles.length||!category}
+       onClick={()=>uploadFolder(folderFiles,category)}>
+       {busy?"Uploading...":`Upload Folder (${folderFiles.length} files)`}
+     </button>
+   </div>
+   {msg&&<p className={msg.includes("success")||msg.includes("finished")?"success":"error"}>{msg}</p>}
  </section>
 }
 
